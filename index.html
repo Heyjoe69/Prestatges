@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi estantería</title>
+<meta name="claude:search" content="Catálogo personal de discos y libros. Se añaden, editan, buscan y agrupan por título, autor, género, año o estantería, y se escanea su código de barras o ISBN. Lista con lomos de colores, como una estantería.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#e9eeec;--card:#fff;--ink:#14302e;--mute:#566d6a;--line:#c5d2cf;--disco:#c2410c;--libro:#0f766e;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1e1d;--card:#183130;--ink:#e6f0ee;--mute:#9db5b1;--line:#2d4a48;--disco:#fb923c;--libro:#2dd4bf;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1e1d;--card:#183130;--ink:#e6f0ee;--mute:#9db5b1;--line:#2d4a48;--disco:#fb923c;--libro:#2dd4bf;color-scheme:dark}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem 1rem 6rem}
+h1{font-size:2.2rem;margin:.2rem 0}
+p{color:var(--mute);margin:.2rem 0 .8rem}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem;width:100%}
+button{cursor:pointer;width:auto}
+:focus-visible{outline:3px solid var(--libro);outline-offset:1px}
+.fila{display:flex;gap:.5rem;margin-bottom:.5rem}
+.fila>*{flex:1;min-width:0}
+[aria-pressed="true"],.primario{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+h2{font-size:1rem;margin:1.2rem 0 .4rem;color:var(--mute)}
+.lomo{display:block;width:100%;text-align:left;border-radius:3px;border-left:12px solid var(--libro);margin-bottom:3px;overflow-wrap:anywhere}
+.lomo.disco{border-left-color:var(--disco)}
+.lomo b{display:block}
+.lomo span{color:var(--mute);font-size:.88rem}
+#nuevo{position:fixed;right:1rem;bottom:0;margin-bottom:calc(1rem + env(safe-area-inset-bottom,0px));padding:.85rem 1.4rem;border-radius:99px}
+dialog{width:min(94vw,30rem);border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:1rem}
+dialog::backdrop{background:#0009}
+label{display:block;font-size:.85rem;color:var(--mute);margin-bottom:.5rem}
+.lomo img{float:left;width:44px;height:44px;object-fit:cover;margin-right:.6rem}
+#caratula{display:block;max-height:160px;max-width:100%;margin:0 auto .5rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Mi estantería</h1>
+<p id="estado" role="status">Cargando…</p>
+<div class="fila" id="tipos">
+<button data-t="" aria-pressed="true">Todo</button>
+<button data-t="disco" aria-pressed="false">Discos</button>
+<button data-t="libro" aria-pressed="false">Libros</button>
+</div>
+<div class="fila"><input id="buscar" type="search" placeholder="Título, autor, estantería, código…" aria-label="Buscar"></div>
+<div class="fila"><select id="orden" aria-label="Agrupar">
+<option value="ubicacion">Agrupar por estantería</option>
+<option value="autor">Agrupar por autor o artista</option>
+<option value="genero">Agrupar por género</option>
+<option value="anio">Agrupar por año</option>
+<option value="titulo">Agrupar por inicial del título</option>
+</select></div>
+<div id="lista"></div>
+<div class="fila" style="margin-top:2rem"><button type="button" id="copia">Guardar copia</button><button type="button" id="restaurar">Restaurar copia</button></div>
+<div class="fila"><button type="button" id="discogs">Importar de Discogs (CSV)</button></div>
+<input type="file" id="fdiscogs" accept=".csv,text/csv" hidden>
+<input type="file" id="fcopia" accept=".json,application/json" hidden>
+</main>
+<button id="nuevo" class="primario" disabled>Añadir</button>
+<dialog id="ficha">
+<form id="form">
+<label>Tipo<select name="tipo"><option value="disco">Disco</option><option value="libro">Libro</option></select></label>
+<label>Título<input name="titulo" required maxlength="200"></label>
+<label>ISBN o código de barras<input name="codigo" inputmode="numeric" maxlength="40"></label>
+<div class="fila"><button type="button" id="escanear">Escanear</button><button type="button" id="foto">Foto del código</button></div>
+<input type="file" id="archivo" accept="image/*" capture="environment" hidden>
+<div id="visor"></div>
+<input type="hidden" name="portada"><img id="caratula" alt="Portada" hidden>
+<div class="fila"><button type="button" id="ponerportada">Añadir carátula</button></div>
+<input type="file" id="fportada" accept="image/*" hidden>
+<label>Estantería o ubicación<input name="ubicacion" maxlength="60" list="sitios" placeholder="Salón, balda 2"></label>
+<datalist id="sitios"></datalist>
+<label>Edición<input name="edicion" maxlength="80" placeholder="Primera, remasterizada, bolsillo…"></label>
+<label>Autor o artista<input name="autor" maxlength="200"></label>
+<div class="fila">
+<label>Género<input name="genero" maxlength="60" list="generos"></label>
+<label>Año<input name="anio" inputmode="numeric" maxlength="4"></label>
+</div>
+<label>Formato<input name="formato" maxlength="40" placeholder="Vinilo, CD, tapa dura…"></label>
+<label>Notas<textarea name="notas" rows="2" maxlength="1000"></textarea></label>
+<datalist id="generos"></datalist>
+<p id="aviso" role="alert"></p>
+<div class="fila">
+<button type="button" id="borrar">Borrar</button>
+<button type="button" id="cerrar">Cancelar</button>
+<button class="primario" id="guardar">Guardar</button>
+</div>
+</form>
+</dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const KEY='estanteria';
+let items=[],tipo='',actual=null,db=null,base='';
+const f=$('#form');
+
+function pintar(){
+  const q=norm($('#buscar').value),o=$('#orden').value;
+  const vis=items.filter(i=>(!tipo||i.tipo===tipo)&&norm([i.titulo,i.autor,i.genero,i.codigo,i.edicion,i.ubicacion,i.anio,i.formato,i.notas].join(' ')).includes(q));
+  const grupo=i=>o==='titulo'?(i.titulo[0]||'').toUpperCase():(i[o]||'Sin dato');
+  vis.sort((a,b)=>grupo(a).localeCompare(grupo(b),'es')||a.titulo.localeCompare(b.titulo,'es'));
+  const L=$('#lista');L.textContent='';
+  let g=null;
+  for(const i of vis){
+    if(grupo(i)!==g){g=grupo(i);const h=document.createElement('h2');h.textContent=g;L.append(h)}
+    const b=document.createElement('button');b.className='lomo '+i.tipo;
+    const t=document.createElement('b');t.textContent=i.titulo;
+    const s=document.createElement('span');
+    s.textContent=[i.tipo==='disco'?'Disco':'Libro',i.autor,i.edicion,i.formato,i.anio,i.ubicacion].filter(Boolean).join(', ');
+    b.append(t,s);
+    if(valida(i.portada)){const m=new Image();m.alt='';m.loading='lazy';m.src=i.portada;m.onerror=()=>m.remove();b.prepend(m)}b.onclick=()=>abrir(i);L.append(b);
+  }
+  if(!vis.length){const p=document.createElement('p');p.textContent=items.length?'Nada coincide con la búsqueda.':'Tu estantería está vacía. Pulsa Añadir para guardar el primero.';L.append(p)}
+  const n=t=>items.filter(i=>i.tipo===t).length;
+  $('#estado').textContent=n('disco')+' discos y '+n('libro')+' libros'+(db?'':' (guardados solo en este dispositivo)');
+  sugerir('#generos','genero');sugerir('#sitios','ubicacion');
+}
+function sugerir(sel,k){
+  const d=$(sel);d.textContent='';
+  for(const x of new Set(items.map(i=>i[k]).filter(Boolean))){const op=document.createElement('option');op.value=x;d.append(op)}
+}
+let lector=null,camara=false;
+function crearLector(){
+  if(!window.Html5Qrcode){$('#aviso').textContent='No se ha cargado el lector. Escribe el código a mano.';return null}
+  return lector||(lector=new Html5Qrcode('visor'));
+}
+async function parar(){
+  if(camara){camara=false;try{await lector.stop();lector.clear()}catch(e){}}
+  $('#escanear').textContent='Escanear';
+}
+function leido(texto){
+  f.elements.codigo.value=texto;
+  const ya=!actual&&repetido();
+  if(ya&&!f.elements.titulo.value){
+    for(const k of ['tipo','titulo','autor','genero','anio','formato'])f.elements[k].value=ya[k]||'';
+  }
+  avisar(ya?yaTienes(ya):'Código leído.');
+  if(!f.elements.portada.value.startsWith('data:'))f.elements.portada.value='';
+  caratula();buscarDatos();
+}
+function valida(u){return /^(https:\/\/|data:image\/)/.test(u||'')}
+$('#ponerportada').onclick=()=>$('#fportada').click();
+$('#fportada').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    const k=Math.min(1,300/Math.max(img.width,img.height)),c=document.createElement('canvas');
+    c.width=img.width*k;c.height=img.height*k;
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    f.elements.portada.value=c.toDataURL('image/jpeg',.7);
+    $('#guardar').textContent='Guardar';caratula();
+  }catch(x){avisar('No se ha podido usar esa imagen.')}
+  URL.revokeObjectURL(url);e.target.value='';
+};
+function caratula(){
+  const u=f.elements.portada.value,m=$('#caratula');
+  m.hidden=!valida(u);
+  $('#ponerportada').textContent=m.hidden?'Añadir carátula':'Cambiar carátula';
+  if(!m.hidden){m.onerror=()=>{m.hidden=true;f.elements.portada.value=''};m.src=u}
+}
+async function json(url){const x=await fetch(url);if(!x.ok)throw 0;return x.json()}
+async function buscarDatos(){
+  const cod=f.elements.codigo.value.replace(/[\s-]/g,''),de=actual;
+  if(cod.length<8)return;
+  const libro=/^(97[89]\d{10}|\d{9}[\dXx])$/.test(cod);
+  try{
+    let d=null;
+    if(libro){
+      const k='ISBN:'+cod,b=(await json('https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys='+k))[k];
+      if(b)d={tipo:'libro',titulo:b.title,autor:(b.authors||[]).map(a=>a.name).join(', '),anio:(String(b.publish_date||'').match(/\d{4}/)||[''])[0],portada:b.cover?b.cover.medium:''};
+    }else if(/^\d+$/.test(cod)){
+      const alt=cod.length===13&&cod[0]==='0'?cod.slice(1):'0'+cod;
+      const b=((await json('https://musicbrainz.org/ws/2/release/?fmt=json&query='+encodeURIComponent('barcode:('+cod+' OR '+alt+')'))).releases||[])[0];
+      if(b)d={tipo:'disco',titulo:b.title,autor:(b['artist-credit']||[]).map(a=>a.name).join(', '),anio:String(b.date||'').slice(0,4),formato:((b.media||[])[0]||{}).format,portada:'https://coverartarchive.org/release/'+b.id+'/front-250'};
+    }
+    if(!$('#ficha').open||actual!==de||f.elements.codigo.value.replace(/[\s-]/g,'')!==cod)return;
+    if(!d){avisar('No encuentro ese código. Rellena los datos a mano.');return}
+    if(!actual)f.elements.tipo.value=d.tipo;
+    for(const k of ['titulo','autor','anio','formato','portada'])if(d[k]&&!f.elements[k].value)f.elements[k].value=d[k];
+    caratula();
+    const ya=!actual&&repetido();
+    avisar(ya?yaTienes(ya):'Datos encontrados. Revísalos antes de guardar.');
+  }catch(e){if($('#ficha').open)avisar('No se han podido buscar los datos. Puedes rellenarlos a mano.')}
+}
+f.elements.codigo.addEventListener('change',()=>{if(!f.elements.portada.value.startsWith('data:'))f.elements.portada.value='';
+  caratula();buscarDatos()});
+function repetido(){
+  const v=k=>f.elements[k].value.trim(),cod=v('codigo'),t=norm(v('titulo')),au=norm(v('autor'));
+  return items.find(i=>(cod&&i.codigo===cod)||(t&&i.tipo===v('tipo')&&norm(i.titulo)===t&&(!au||!i.autor||norm(i.autor)===au)));
+}
+function yaTienes(i){
+  const d=[i.edicion,i.ubicacion].filter(Boolean).join(', ');
+  return 'Ya lo tienes: '+i.titulo+(d?' ('+d+')':'')+'.';
+}
+function avisar(t){$('#aviso').textContent=t;$('#aviso').scrollIntoView({block:'nearest'})}
+f.addEventListener('input',()=>$('#guardar').textContent='Guardar');
+$('#escanear').onclick=async()=>{
+  if(camara){parar();return}
+  const l=crearLector();if(!l)return;
+  $('#escanear').disabled=true;$('#aviso').textContent='Abriendo la cámara…';
+  try{
+    await l.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:120}},t=>{if(camara){leido(t);parar()}});
+    camara=true;$('#escanear').textContent='Parar cámara';$('#aviso').textContent='Apunta al código de barras.';
+    if(!$('#ficha').open)parar();
+  }catch(e){$('#aviso').textContent='La cámara no está disponible aquí. Usa Foto del código y revisa el permiso de cámara.'}
+  $('#escanear').disabled=false;
+};
+$('#foto').onclick=async()=>{await parar();$('#archivo').click()};
+$('#archivo').onchange=async e=>{
+  const file=e.target.files[0],l=file&&crearLector();if(!l)return;
+  try{leido(await l.scanFile(file,false));l.clear()}
+  catch(x){$('#aviso').textContent='No se lee el código. Repite la foto más cerca y con buena luz.'}
+  e.target.value='';
+};
+$('#ficha').addEventListener('close',parar);
+function norm(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+function abrir(i){
+  actual=i;f.reset();$('#guardar').textContent='Guardar';$('#aviso').textContent='';
+  if(i)for(const k of ['portada','tipo','edicion','codigo','ubicacion','titulo','autor','genero','anio','formato','notas'])f.elements[k].value=i[k]||'';
+  else if(tipo)f.elements.tipo.value=tipo;
+  $('#borrar').hidden=!i;$('#borrar').textContent='Borrar';
+  $('#ficha').showModal();
+  caratula();
+  if(i&&i.codigo&&!i.portada)buscarDatos();
+}
+let bd=null;
+function abrirBD(){
+  return new Promise((ok,ko)=>{
+    const p=indexedDB.open('estanteria',1);
+    p.onupgradeneeded=()=>p.result.createObjectStore('fichas',{keyPath:'id'});
+    p.onsuccess=()=>ok(p.result);p.onerror=()=>ko(p.error);
+  });
+}
+function tx(modo,hacer){
+  return new Promise((ok,ko)=>{
+    const t=bd.transaction('fichas',modo),p=hacer(t.objectStore('fichas'));
+    t.oncomplete=()=>ok(p&&p.result);t.onerror=t.onabort=()=>ko(t.error);
+  });
+}
+const local=lista=>tx('readwrite',st=>{lista.forEach(i=>st.put(i))});
+async function cambiar(id,dato){
+  $('#guardar').disabled=$('#borrar').disabled=true;
+  try{
+    if(db){const d=db.doc(base+'/'+id);await(dato?d.set(dato):d.delete())}
+    const lista=items.filter(i=>i.id!==id);
+    if(dato)lista.push({...dato,id});
+    if(dato)await local([{...dato,id}]);else await tx('readwrite',st=>{st.delete(id)});
+    items=lista;pintar();$('#ficha').close();
+  }catch(e){$('#aviso').textContent='No se pudo guardar. Puede que el almacenamiento del navegador esté lleno.'}
+  $('#guardar').disabled=$('#borrar').disabled=false;
+}
+f.onsubmit=e=>{
+  e.preventDefault();
+  const dato=Object.fromEntries(new FormData(f));
+  dato.titulo=dato.titulo.trim();
+  if(!dato.titulo){$('#aviso').textContent='Escribe un título.';return}
+  const ya=!actual&&repetido();
+  if(ya&&$('#guardar').textContent==='Guardar'){
+    $('#guardar').textContent='Sí, guardar';avisar(yaTienes(ya)+' ¿Guardar otro?');return;
+  }
+  cambiar(actual?actual.id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),dato);
+};
+$('#borrar').onclick=e=>{
+  if(e.target.textContent==='Borrar'){e.target.textContent='¿Seguro?';return}
+  cambiar(actual.id,null);
+};
+$('#cerrar').onclick=()=>$('#ficha').close();
+$('#nuevo').onclick=()=>abrir(null);
+$('#buscar').oninput=$('#orden').onchange=pintar;
+$('#tipos').onclick=e=>{
+  if(!e.target.dataset||e.target.dataset.t===undefined)return;
+  tipo=e.target.dataset.t;
+  for(const b of $('#tipos').children)b.setAttribute('aria-pressed',b===e.target);
+  pintar();
+};
+function listo(){$('#nuevo').disabled=false;pintar()}
+(async()=>{
+  try{
+    bd=await abrirBD();
+    items=await tx('readonly',st=>st.getAll());
+    if(!items.length){
+      let viejo=[];try{viejo=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+      if(viejo.length){await local(viejo);items=viejo;localStorage.removeItem(KEY)}
+    }
+    listo();
+  }catch(e){$('#estado').textContent='No se pueden leer los datos de este navegador. Prueba fuera del modo privado.'}
+})();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+function leerCSV(t){
+  const filas=[];let f=[],c='',q=false;
+  t=t.replace(/^\uFEFF/,'');
+  for(let n=0;n<t.length;n++){
+    const x=t[n];
+    if(q){if(x!=='"')c+=x;else if(t[n+1]==='"'){c+='"';n++}else q=false}
+    else if(x==='"')q=true;
+    else if(x===','){f.push(c);c=''}
+    else if(x==='\n'){f.push(c);filas.push(f);f=[];c=''}
+    else if(x!=='\r')c+=x;
+  }
+  if(c||f.length){f.push(c);filas.push(f)}
+  return filas;
+}
+$('#discogs').onclick=()=>$('#fdiscogs').click();
+$('#fdiscogs').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const [cab,...filas]=leerCSV(await file.text());
+    if(!['Artist','Title','release_id'].every(k=>cab.includes(k)))throw 0;
+    const m=new Map(items.map(i=>[i.id,i])),veces={};let nuevos=0;
+    for(const fila of filas){
+      const v=k=>(fila[cab.indexOf(k)]||'').trim();
+      if(!v('Title'))continue;
+      const rid=v('release_id');veces[rid]=(veces[rid]||0)+1;
+      const id='discogs-'+rid+'-'+veces[rid];
+      if(m.has(id))continue;
+      const anio=v('Released').slice(0,4);
+      m.set(id,{id,tipo:'disco',titulo:v('Title'),autor:v('Artist').replace(/ \(\d+\)/g,''),anio:anio==='0'?'':anio,formato:v('Format'),edicion:[v('Label'),v('Catalog#')].filter(Boolean).join(', '),codigo:'',ubicacion:'',genero:'',portada:'',notas:v('Collection Notes')});
+      nuevos++;
+    }
+    const lista=[...m.values()];
+    await local(lista);
+    items=lista;listo();
+    $('#estado').textContent+='. Importados de Discogs: '+nuevos+'.';
+  }catch(err){$('#estado').textContent='No se ha podido importar. Comprueba que es el CSV de tu colección de Discogs.'}
+  e.target.value='';
+  scrollTo(0,0);
+};
+$('#copia').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(items,null,1)],{type:'application/json'}));
+  a.download='mi-estanteria-'+new Date().toISOString().slice(0,10)+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('#restaurar').onclick=()=>$('#fcopia').click();
+$('#fcopia').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const x=JSON.parse(await file.text());
+    if(!Array.isArray(x)||!x.every(i=>i&&typeof i.id==='string'&&typeof i.titulo==='string'))throw 0;
+    const m=new Map(items.map(i=>[i.id,i]));x.forEach(i=>m.set(i.id,i));
+    const lista=[...m.values()];
+    await local(lista);
+    items=lista;listo();
+    $('#estado').textContent+='. Copia restaurada.';
+  }catch(err){$('#estado').textContent='No se ha podido restaurar ese archivo.'}
+  e.target.value='';
+};
+</script>
+</body>
+</html>
