@@ -56,6 +56,7 @@ label{display:block;font-size:.85rem;color:var(--mute);margin-bottom:.5rem}
 <div class="fila" style="margin-top:2rem"><button type="button" id="copia">Guardar copia</button><button type="button" id="restaurar">Restaurar copia</button></div>
 <div class="fila"><button type="button" id="discogs">Importar de Discogs (CSV)</button></div>
 <div class="fila"><button type="button" id="buscarportadas">Buscar portadas que faltan</button></div>
+<div class="fila"><button type="button" id="ptoken">Token de Discogs</button></div>
 <p id="progreso" role="status"></p>
 <input type="file" id="fdiscogs" accept=".csv,text/csv" hidden>
 <input type="file" id="fcopia" accept=".json,application/json" hidden>
@@ -164,6 +165,24 @@ function caratula(){
   if(!m.hidden){m.onerror=()=>{m.hidden=true;f.elements.portada.value=''};m.src=u}
 }
 let ultimoError='';
+function token(){try{return localStorage.getItem('discogsToken')||''}catch(e){return ''}}
+const discogs=(ruta)=>json('https://api.discogs.com'+ruta+(ruta.includes('?')?'&':'?')+'token='+encodeURIComponent(token()));
+async function discoPorCodigo(cod){
+  if(!token())return null;
+  try{
+    const b=((await discogs('/database/search?type=release&per_page=1&barcode='+cod)).results||[])[0];
+    if(!b)return null;
+    const p=String(b.title||'').split(' - ');
+    return {tipo:'disco',titulo:p.length>1?p.slice(1).join(' - '):p[0],autor:p.length>1?p[0].replace(/ \(\d+\)/g,''):'',anio:b.year||'',formato:(b.format||[])[0],edicion:[(b.label||[])[0],b.catno].filter(Boolean).join(', '),portada:b.cover_image||''};
+  }catch(e){return null}
+}
+$('#ptoken').onclick=async()=>{
+  const t=prompt('Pega tu token de Discogs (se guarda solo en este navegador). Déjalo vacío para quitarlo.',token());
+  if(t===null)return;
+  try{localStorage.setItem('discogsToken',t.trim())}catch(e){$('#progreso').textContent='No se ha podido guardar el token.';return}
+  if(t.trim()){items.forEach(i=>{delete i.sinPortada;delete i.fallo});await local(items)}
+  $('#progreso').textContent=t.trim()?'Token guardado.':'Token quitado.';
+};
 async function json(url){
   const h=new URL(url).hostname;
   let x;
@@ -180,7 +199,7 @@ async function buscarDatos(){
     if(libro){
       const k='ISBN:'+cod,b=(await json('https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys='+k))[k];
       if(b)d={tipo:'libro',titulo:b.title,autor:(b.authors||[]).map(a=>a.name).join(', '),anio:(String(b.publish_date||'').match(/\d{4}/)||[''])[0],portada:b.cover?b.cover.medium:''};
-    }else if(/^\d+$/.test(cod)){
+    }else if(/^\d+$/.test(cod)&&!(d=await discoPorCodigo(cod))){
       const alt=cod.length===13&&cod[0]==='0'?cod.slice(1):'0'+cod;
       const b=((await json('https://musicbrainz.org/ws/2/release/?fmt=json&query='+encodeURIComponent('barcode:('+cod+' OR '+alt+')'))).releases||[])[0];
       if(b)d={tipo:'disco',titulo:b.title,autor:(b['artist-credit']||[]).map(a=>a.name).join(', '),anio:String(b.date||'').slice(0,4),formato:((b.media||[])[0]||{}).format,portada:'https://coverartarchive.org/release/'+b.id+'/front-250'};
@@ -188,7 +207,7 @@ async function buscarDatos(){
     if(!$('#ficha').open||actual!==de||f.elements.codigo.value.replace(/[\s-]/g,'')!==cod)return;
     if(!d){avisar('No encuentro ese código. Rellena los datos a mano.');return}
     if(!actual)f.elements.tipo.value=d.tipo;
-    for(const k of ['titulo','autor','anio','formato','portada'])if(d[k]&&!f.elements[k].value)f.elements[k].value=d[k];
+    for(const k of ['titulo','autor','anio','formato','edicion','portada'])if(d[k]&&!f.elements[k].value)f.elements[k].value=d[k];
     caratula();
     const ya=!actual&&repetido();
     avisar(ya?yaTienes(ya):'Datos encontrados. Revísalos antes de guardar.');
@@ -344,6 +363,11 @@ async function portadaDe(i){
   if(i.tipo==='libro'){
     const d=(await json('https://openlibrary.org/search.json?limit=1&fields=cover_i&title='+encodeURIComponent(i.titulo)+(autor?'&author='+encodeURIComponent(autor):''))).docs[0];
     return d&&d.cover_i?'https://covers.openlibrary.org/b/id/'+d.cover_i+'-M.jpg':'';
+  }
+  const m=/^discogs-(\d+)-/.exec(i.id);
+  if(m&&token()){
+    const img=((await discogs('/releases/'+m[1])).images||[])[0];
+    if(img&&img.uri150)return img.uri150;
   }
   const c=t=>'"'+t.replace(/["\\]/g,' ')+'"';
   const q='releasegroup:'+c(i.titulo)+(autor?' AND artist:'+c(autor):'');
