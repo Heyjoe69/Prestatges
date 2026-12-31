@@ -55,6 +55,8 @@ label{display:block;font-size:.85rem;color:var(--mute);margin-bottom:.5rem}
 <div id="lista"></div>
 <div class="fila" style="margin-top:2rem"><button type="button" id="copia">Guardar copia</button><button type="button" id="restaurar">Restaurar copia</button></div>
 <div class="fila"><button type="button" id="discogs">Importar de Discogs (CSV)</button></div>
+<div class="fila"><button type="button" id="buscarportadas">Buscar portadas que faltan</button></div>
+<p id="progreso" role="status"></p>
 <input type="file" id="fdiscogs" accept=".csv,text/csv" hidden>
 <input type="file" id="fcopia" accept=".json,application/json" hidden>
 </main>
@@ -327,6 +329,46 @@ $('#fdiscogs').onchange=async e=>{
   }catch(err){$('#estado').textContent='No se ha podido importar. Comprueba que es el CSV de tu colección de Discogs.'}
   e.target.value='';
   scrollTo(0,0);
+};
+const espera=ms=>new Promise(ok=>setTimeout(ok,ms));
+const hayImagen=u=>new Promise(ok=>{const m=new Image();m.onload=()=>ok(true);m.onerror=()=>ok(false);m.src=u});
+async function portadaDe(i){
+  const autor=/^various/i.test(i.autor||'')?'':(i.autor||'');
+  if(i.tipo==='libro'){
+    const d=(await json('https://openlibrary.org/search.json?limit=1&fields=cover_i&title='+encodeURIComponent(i.titulo)+(autor?'&author='+encodeURIComponent(autor):''))).docs[0];
+    return d&&d.cover_i?'https://covers.openlibrary.org/b/id/'+d.cover_i+'-M.jpg':'';
+  }
+  const c=t=>'"'+t.replace(/["\\]/g,' ')+'"';
+  const q='releasegroup:'+c(i.titulo)+(autor?' AND artist:'+c(autor):'');
+  const g=(await json('https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=1&query='+encodeURIComponent(q)))['release-groups'][0];
+  const u=g?'https://coverartarchive.org/release-group/'+g.id+'/front-250':'';
+  return u&&await hayImagen(u)?u:'';
+}
+let buscando=false;
+$('#buscarportadas').onclick=async e=>{
+  const boton=e.target;
+  if(buscando){buscando=false;return}
+  buscando=true;boton.textContent='Parar búsqueda';
+  const faltan=items.filter(i=>!i.portada&&!i.sinPortada);
+  let hechas=0,halladas=0,fallos=0;
+  for(const i of faltan){
+    if(!buscando||fallos>=5)break;
+    try{
+      const u=await portadaDe(i);fallos=0;
+      const ahora=items.find(x=>x.id===i.id);
+      if(ahora&&!ahora.portada){
+        if(u){ahora.portada=u;halladas++}else ahora.sinPortada=true;
+        await local([ahora]);
+      }
+    }catch(x){fallos++}
+    hechas++;
+    $('#progreso').textContent='Revisadas '+hechas+' de '+faltan.length+', encontradas '+halladas+'.';
+    if(hechas%20===0)pintar();
+    await espera(1200);
+  }
+  buscando=false;boton.textContent='Buscar portadas que faltan';pintar();
+  if(fallos>=5)$('#progreso').textContent+=' Parado por errores de conexión; vuelve a intentarlo más tarde.';
+  else if(!faltan.length)$('#progreso').textContent='No queda ninguna por buscar.';
 };
 $('#copia').onclick=()=>{
   const a=document.createElement('a');
