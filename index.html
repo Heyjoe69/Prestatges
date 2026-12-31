@@ -352,22 +352,29 @@ $('#buscarportadas').onclick=async e=>{
   const faltan=items.filter(i=>!i.portada&&!i.sinPortada);
   let hechas=0,halladas=0,fallos=0;
   for(const i of faltan){
-    if(!buscando||fallos>=5)break;
-    try{
-      const u=await portadaDe(i);fallos=0;
-      const ahora=items.find(x=>x.id===i.id);
-      if(ahora&&!ahora.portada){
-        if(u){ahora.portada=u;halladas++}else ahora.sinPortada=true;
-        await local([ahora]);
+    if(!buscando||fallos>=10)break;
+    for(let intento=1;intento<=4&&buscando;intento++){
+      try{
+        const u=await portadaDe(i);
+        const ahora=items.find(x=>x.id===i.id);
+        if(ahora&&!ahora.portada){
+          if(u){ahora.portada=u;halladas++}else ahora.sinPortada=true;
+          await local([ahora]);
+        }
+        fallos=0;break;
+      }catch(x){
+        if(intento===4){fallos++;break}
+        $('#progreso').textContent='El servicio no responde. Reintento en '+intento*15+' segundos…';
+        await espera(intento*15000);
       }
-    }catch(x){fallos++}
+    }
     hechas++;
     $('#progreso').textContent='Revisadas '+hechas+' de '+faltan.length+', encontradas '+halladas+'.';
     if(hechas%20===0)pintar();
-    await espera(1200);
+    await espera(1500);
   }
   buscando=false;boton.textContent='Buscar portadas que faltan';pintar();
-  if(fallos>=5)$('#progreso').textContent+=' Parado por errores de conexión; vuelve a intentarlo más tarde.';
+  if(fallos>=10)$('#progreso').textContent+=' Parado por errores de conexión; vuelve a intentarlo más tarde.';
   else if(!faltan.length)$('#progreso').textContent='No queda ninguna por buscar.';
 };
 $('#copia').onclick=()=>{
