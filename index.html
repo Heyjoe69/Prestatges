@@ -163,7 +163,14 @@ function caratula(){
   $('#ponerportada').textContent=m.hidden?'Añadir carátula':'Cambiar carátula';
   if(!m.hidden){m.onerror=()=>{m.hidden=true;f.elements.portada.value=''};m.src=u}
 }
-async function json(url){const x=await fetch(url);if(!x.ok)throw 0;return x.json()}
+let ultimoError='';
+async function json(url){
+  const h=new URL(url).hostname;
+  let x;
+  try{x=await fetch(url)}catch(e){ultimoError=h+' (sin respuesta o bloqueado)';throw e}
+  if(!x.ok){ultimoError=h+' (error '+x.status+')';throw 0}
+  return x.json();
+}
 async function buscarDatos(){
   const cod=f.elements.codigo.value.replace(/[\s-]/g,''),de=actual;
   if(cod.length<8)return;
@@ -349,7 +356,7 @@ $('#buscarportadas').onclick=async e=>{
   const boton=e.target;
   if(buscando){buscando=false;return}
   buscando=true;boton.textContent='Parar búsqueda';
-  const faltan=items.filter(i=>!i.portada&&!i.sinPortada);
+  const faltan=items.filter(i=>!i.portada&&!i.sinPortada).sort((a,b)=>(a.fallo||0)-(b.fallo||0));
   let hechas=0,halladas=0,fallos=0;
   for(const i of faltan){
     if(!buscando||fallos>=10)break;
@@ -363,7 +370,12 @@ $('#buscarportadas').onclick=async e=>{
         }
         fallos=0;break;
       }catch(x){
-        if(intento===4){fallos++;break}
+        if(intento===4){
+          fallos++;
+          const mal=items.find(x=>x.id===i.id);
+          if(mal){mal.fallo=(mal.fallo||0)+1;await local([mal])}
+          break;
+        }
         $('#progreso').textContent='El servicio no responde. Reintento en '+intento*15+' segundos…';
         await espera(intento*15000);
       }
@@ -374,7 +386,7 @@ $('#buscarportadas').onclick=async e=>{
     await espera(1500);
   }
   buscando=false;boton.textContent='Buscar portadas que faltan';pintar();
-  if(fallos>=10)$('#progreso').textContent+=' Parado por errores de conexión; vuelve a intentarlo más tarde.';
+  if(fallos>=10)$('#progreso').textContent+=' Parado por errores de conexión. Último: '+ultimoError+'.';
   else if(!faltan.length)$('#progreso').textContent='No queda ninguna por buscar.';
 };
 $('#copia').onclick=()=>{
